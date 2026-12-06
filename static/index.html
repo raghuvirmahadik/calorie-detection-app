@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calorie Detection</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  h1 { margin-bottom: .25rem; }
+  .banner { background: #fff3cd; border: 1px solid #e0c36a; padding: .6rem .8rem; border-radius: 6px; margin: 1rem 0; }
+  img { max-width: 100%; border-radius: 8px; margin-top: 1rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+  th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
+  td.n, th.n { text-align: right; }
+  button { padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; margin-top: .75rem; }
+  .err { color: #b00020; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Calorie Detection</h1>
+<p>Take or upload a photo of your meal.</p>
+<input type="file" id="photo" accept="image/jpeg,image/png,image/webp" capture="environment">
+<div><button id="go">Estimate calories</button></div>
+<img id="preview" alt="" hidden>
+<div id="out"></div>
+<script>
+const photo = document.getElementById("photo");
+const preview = document.getElementById("preview");
+const out = document.getElementById("out");
+
+photo.addEventListener("change", () => {
+  const f = photo.files[0];
+  if (f) { preview.src = URL.createObjectURL(f); preview.hidden = false; }
+});
+
+function el(tag, text, cls) {           // textContent only: model output is never inserted as HTML
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+document.getElementById("go").addEventListener("click", async () => {
+  out.replaceChildren();
+  if (!photo.files[0]) { out.append(el("p", "Choose a photo first.", "err")); return; }
+  const form = new FormData();
+  form.append("file", photo.files[0]);
+  out.append(el("p", "Analysing..."));
+  try {
+    const res = await fetch("/estimate-photo", { method: "POST", body: form });
+    const data = await res.json();
+    out.replaceChildren();
+    if (!res.ok) { out.append(el("p", data.detail || "Something went wrong.", "err")); return; }
+    if (data.mode === "demo") {
+      out.append(el("div", "DEMO MODE: this result is a sample meal. The photo was not analysed. Add an API key to enable real recognition.", "banner"));
+    }
+    const table = el("table");
+    const head = el("tr");
+    ["Food", "Amount", "kcal", "P (g)", "C (g)", "F (g)"].forEach((h, i) => head.append(el("th", h, i > 1 ? "n" : "")));
+    table.append(head);
+    data.items.forEach(it => {
+      const r = el("tr");
+      [it.food, it.amount, it.kcal, it.protein_g, it.carbs_g, it.fat_g].forEach((v, i) => r.append(el("td", String(v), i > 1 ? "n" : "")));
+      table.append(r);
+    });
+    const t = data.totals, total = el("tr");
+    ["TOTAL", "", t.kcal, t.protein_g, t.carbs_g, t.fat_g].forEach((v, i) => total.append(el("th", String(v), i > 1 ? "n" : "")));
+    table.append(total);
+    out.append(table);
+    if (data.unmatched.length) out.append(el("p", "Not in database yet: " + data.unmatched.join(", ")));
+    out.append(el("p", "Estimates are approximate."));
+  } catch (e) {
+    out.replaceChildren(el("p", "Could not reach the server.", "err"));
+  }
+});
+</script>
+</body>
+</html>
